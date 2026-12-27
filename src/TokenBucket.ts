@@ -10,6 +10,15 @@ export type TokenBucketOpts = {
   parentBucket?: TokenBucket;
 };
 
+export type TokenBucketSnapshot = {
+  version: number;
+  savedAt: number;
+  bucketSize: number;
+  tokensPerInterval: number;
+  interval: number;
+  content: number;
+};
+
 /**
  * A hierarchical token bucket for rate limiting. See
  * http://en.wikipedia.org/wiki/Token_bucket for more information.
@@ -69,6 +78,32 @@ export class TokenBucket {
     this.parentBucket = parentBucket;
     this.content = 0;
     this.lastDrip = getMilliseconds();
+  }
+
+  snapshot(): TokenBucketSnapshot {
+    if (this.parentBucket) throw new Error("Only standalone buckets can be saved");
+    this.drip();
+    return {
+      version: 1,
+      savedAt: Date.now(),
+      bucketSize: this.bucketSize,
+      tokensPerInterval: this.tokensPerInterval,
+      interval: this.interval,
+      content: this.content,
+    };
+  }
+
+  static fromSnapshot(state: TokenBucketSnapshot): TokenBucket {
+    if (state.version !== 1) throw new Error("Unsupported snapshot version");
+    const { bucketSize, tokensPerInterval, interval, content, savedAt } = state;
+    const bucket = new TokenBucket({ bucketSize, tokensPerInterval, interval });
+    validateTokens(content, "content");
+    if (content > bucketSize || !Number.isFinite(savedAt)) throw new RangeError("Invalid snapshot");
+
+    bucket.content = content;
+    bucket.lastDrip -= Math.max(0, Date.now() - savedAt);
+    bucket.drip();
+    return bucket;
   }
 
   /**

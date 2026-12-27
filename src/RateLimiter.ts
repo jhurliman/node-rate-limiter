@@ -1,11 +1,17 @@
 import { RequestQueue } from "./RequestQueue.js";
-import { Interval, TokenBucket, validateTokens } from "./TokenBucket.js";
+import { Interval, TokenBucket, TokenBucketSnapshot, validateTokens } from "./TokenBucket.js";
 import { getMilliseconds, wait } from "./clock.js";
 
 export type RateLimiterOpts = {
   tokensPerInterval: number;
   interval: Interval;
   fireImmediately?: boolean;
+};
+
+export type RateLimiterSnapshot = TokenBucketSnapshot & {
+  fireImmediately: boolean;
+  tokensThisInterval: number;
+  intervalElapsed: number;
 };
 
 /**
@@ -40,6 +46,36 @@ export class RateLimiter {
     this.curIntervalStart = getMilliseconds();
     this.tokensThisInterval = 0;
     this.fireImmediately = fireImmediately ?? false;
+  }
+
+  snapshot(): RateLimiterSnapshot {
+    return {
+      ...this.tokenBucket.snapshot(),
+      fireImmediately: this.fireImmediately,
+      tokensThisInterval: this.tokensThisInterval,
+      intervalElapsed: getMilliseconds() - this.curIntervalStart,
+    };
+  }
+
+  static fromSnapshot(state: RateLimiterSnapshot): RateLimiter {
+    const { tokensPerInterval, interval, fireImmediately, tokensThisInterval, intervalElapsed } =
+      state;
+    validateTokens(tokensThisInterval, "tokensThisInterval");
+    if (
+      state.bucketSize !== tokensPerInterval ||
+      tokensThisInterval > tokensPerInterval ||
+      typeof fireImmediately !== "boolean" ||
+      !Number.isFinite(intervalElapsed) ||
+      intervalElapsed < 0
+    ) {
+      throw new RangeError("Invalid rate limiter snapshot");
+    }
+
+    const limiter = new RateLimiter({ tokensPerInterval, interval, fireImmediately });
+    limiter.tokenBucket = TokenBucket.fromSnapshot(state);
+    limiter.curIntervalStart -= intervalElapsed + Math.max(0, Date.now() - state.savedAt);
+    limiter.tokensThisInterval = tokensThisInterval;
+    return limiter;
   }
 
   /**
