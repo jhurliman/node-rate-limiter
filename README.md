@@ -114,6 +114,19 @@ Intervals accept positive milliseconds or `"second"`, `"minute"`, `"hour"`, and
 `"day"` (also `"sec"`, `"min"`, and `"hr"`). Token amounts may be fractional.
 Always handle rejected promises for invalid or oversized requests.
 
+## Save a cooldown across page reloads
+
+```js
+localStorage.setItem("budget", JSON.stringify(limiter.snapshot()));
+const restored = RateLimiter.fromSnapshot(JSON.parse(localStorage.getItem("budget")));
+```
+
+`bucket.snapshot()` and `TokenBucket.fromSnapshot()` work the same way for
+standalone buckets. Snapshots include settings and remaining allowances. Pending
+requests stay with the original instance. Time offline counts toward refill and
+interval expiry. Moving the wall clock backward adds no credit. Only use trusted
+snapshots for local pacing.
+
 ## Additional Notes
 
 Waiting calls to `removeTokens()` are processed in FIFO order on each instance,
